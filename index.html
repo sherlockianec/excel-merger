@@ -42,7 +42,7 @@
 <body>
 <main>
   <h1>Excel Merger</h1>
-  <p class="sub">Combine up to 50 Excel files into one workbook. Every sheet is kept in order; duplicate names get (1), (2), … Files never leave your browser.</p>
+  <p class="sub">Combine up to 50 Excel files into one workbook. Each sheet is named “file name + sheet name” (e.g. <em>excel 1 A</em>); duplicates get (1), (2), … Files never leave your browser.</p>
 
   <div class="card">
     <div id="drop">
@@ -65,6 +65,9 @@
       <div class="grow"><input id="outName" type="text" value="merged.xlsx" aria-label="Output file name"></div>
       <button id="merge" class="primary" disabled>Merge &amp; download</button>
     </div>
+    <label class="hint" style="display:flex;gap:8px;align-items:center;margin-top:12px;cursor:pointer">
+      <input id="prefix" type="checkbox" checked> Put the file name in front of each sheet name (Excel allows 31 characters, so long names are shortened)
+    </label>
     <div id="status"></div>
     <div id="result" class="chips"></div>
   </div>
@@ -121,7 +124,8 @@ function render() {
     const li = document.createElement('li'); li.className = 'file';
     li.innerHTML = '<span class="num">' + (i + 1) + '.</span>' +
       '<div class="fname"><div></div><div class="tabs"></div></div>';
-    li.querySelector('.fname div').textContent = f.name;
+    const size = f.file.size >= 1048576 ? (f.file.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(f.file.size / 1024)) + ' KB';
+    li.querySelector('.fname div').textContent = f.name + '  (' + size + ')';
     li.querySelector('.tabs').textContent = f.tabs ? 'Sheets: ' + f.tabs.join(', ') : 'reading…';
     const up = btn('↑', () => move(i, -1), i === 0);
     const down = btn('↓', () => move(i, 1), i === files.length - 1);
@@ -148,7 +152,8 @@ $('merge').onclick = async () => {
     const prepared = [];
     for (const item of files) prepared.push({ name: item.name, buffer: await toXlsxBuffer(item) });
     const { workbook, sheets } = await ExcelMerger.mergeWorkbooks(ExcelJS, prepared,
-      (done, total, name) => setStatus('Merged ' + done + ' / ' + total + ' — ' + name));
+      (done, total, name) => setStatus('Merged ' + done + ' / ' + total + ' — ' + name),
+      { prefixFileName: $('prefix').checked });
     setStatus('Building file…');
     const out = await workbook.xlsx.writeBuffer();
     let name = ($('outName').value || 'merged.xlsx').trim();
@@ -156,10 +161,10 @@ $('merge').onclick = async () => {
     const url = URL.createObjectURL(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
     const a = document.createElement('a'); a.href = url; a.download = name; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-    const renamed = sheets.filter(s => s.from !== s.to).length;
-    setStatus('Done: ' + sheets.length + ' sheets from ' + files.length + ' files' + (renamed ? ' (' + renamed + ' renamed)' : '') + '. Download started.');
+    const numbered = sheets.filter(s => /\(\d+\)$/.test(s.to) && !/\(\d+\)$/.test(s.from)).length;
+    setStatus('Done: ' + sheets.length + ' sheets from ' + files.length + ' files' + (numbered ? ' (' + numbered + ' numbered as duplicates)' : '') + '. Download started.');
     for (const s of sheets) {
-      const c = document.createElement('span'); c.className = 'chip' + (s.from !== s.to ? ' renamed' : '');
+      const c = document.createElement('span'); c.className = 'chip' + (/\(\d+\)$/.test(s.to) && !/\(\d+\)$/.test(s.from) ? ' renamed' : '');
       c.textContent = s.to; c.title = s.file + ' → "' + s.from + '"'; $('result').appendChild(c);
     }
   } catch (e) {
