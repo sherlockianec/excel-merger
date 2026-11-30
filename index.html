@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Excel Merger</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#1d2330; --muted:#6b7280; --line:#e3e6eb; --accent:#1f7a4d; --accent-2:#e8f4ee; --danger:#b42318; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171c; --card:#1c2027; --text:#e7e9ee; --muted:#9aa3b2; --line:#2c323c; --accent:#3fb37a; --accent-2:#1d3328; --danger:#f97066; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:16px; }
+  #drop { border:2px dashed var(--line); border-radius:12px; padding:36px 16px; text-align:center; cursor:pointer; transition:.15s; }
+  #drop.over { border-color:var(--accent); background:var(--accent-2); }
+  #drop strong { color:var(--accent); }
+  ul { list-style:none; margin:0; padding:0; }
+  li.file { display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); }
+  li.file:last-child { border-bottom:0; }
+  .num { color:var(--muted); width:28px; text-align:right; flex:none; }
+  .fname { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tabs { color:var(--muted); font-size:13px; }
+  button { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:8px; padding:4px 10px; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--accent); }
+  button:disabled { opacity:.4; cursor:default; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; padding:10px 18px; font-weight:600; }
+  .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  .grow { flex:1; }
+  input[type=text] { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); width:100%; }
+  #status { margin-top:12px; color:var(--muted); min-height:1.5em; }
+  #status.err { color:var(--danger); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  .chip { background:var(--accent-2); border-radius:6px; padding:2px 8px; font-size:13px; }
+  .chip.renamed { outline:1px solid var(--accent); }
+  .hint { color:var(--muted); font-size:13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Excel Merger</h1>
+  <p class="sub">Combine up to 50 Excel files into one workbook. Every sheet is kept in order; duplicate names get (1), (2), … Files never leave your browser.</p>
+
+  <div class="card">
+    <div id="drop">
+      <div><strong>Click to choose</strong> or drag &amp; drop Excel files here</div>
+      <div class="hint">.xlsx, .xlsm, .xls, .csv — up to 50 files</div>
+      <input id="picker" type="file" multiple accept=".xlsx,.xlsm,.xls,.csv" hidden>
+    </div>
+  </div>
+
+  <div class="card" id="listCard" hidden>
+    <div class="row" style="margin-bottom:8px">
+      <strong class="grow">Files (merged in this order)</strong>
+      <button id="clear">Clear all</button>
+    </div>
+    <ul id="list"></ul>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div class="grow"><input id="outName" type="text" value="merged.xlsx" aria-label="Output file name"></div>
+      <button id="merge" class="primary" disabled>Merge &amp; download</button>
+    </div>
+    <div id="status"></div>
+    <div id="result" class="chips"></div>
+  </div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="merge.js"></script>
+<script>
+const MAX_FILES = 50;
+let files = []; // { name, file, tabs }
+
+const $ = (id) => document.getElementById(id);
+const drop = $('drop'), picker = $('picker'), list = $('list'), status = $('status');
+
+function setStatus(msg, err) { status.textContent = msg; status.className = err ? 'err' : ''; }
+
+drop.onclick = () => picker.click();
+picker.onchange = () => { addFiles(picker.files); picker.value = ''; };
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); addFiles(e.dataTransfer.files); };
+$('clear').onclick = () => { files = []; render(); $('result').innerHTML = ''; setStatus(''); };
+
+async function addFiles(fileList) {
+  const incoming = [...fileList].filter(f => /\.(xlsx|xlsm|xls|csv)$/i.test(f.name));
+  const skipped = fileList.length - incoming.length;
+  const room = MAX_FILES - files.length;
+  const accepted = incoming.slice(0, room);
+  for (const f of accepted) files.push({ name: f.name, file: f, tabs: null });
+  render();
+  const msgs = [];
+  if (skipped) msgs.push(skipped + ' non-Excel file(s) ignored.');
+  if (incoming.length > room) msgs.push('Limit is ' + MAX_FILES + ' files; ' + (incoming.length - room) + ' not added.');
+  setStatus(msgs.join(' '), msgs.length > 0);
+  // Peek at sheet names for the preview
+  for (const item of files.filter(x => x.tabs === null)) {
+    try {
+      const wb = XLSX.read(await item.file.arrayBuffer(), { bookSheets: true });
+      item.tabs = wb.SheetNames;
+    } catch { item.tabs = ['(could not read)']; }
+    render();
+  }
+}
+
+function move(i, d) { const j = i + d; [files[i], files[j]] = [files[j], files[i]]; render(); }
+function removeAt(i) { files.splice(i, 1); render(); }
+
+function render() {
+  $('listCard').hidden = files.length === 0;
+  $('merge').disabled = files.length === 0;
+  list.innerHTML = '';
+  files.forEach((f, i) => {
+    const li = document.createElement('li'); li.className = 'file';
+    li.innerHTML = '<span class="num">' + (i + 1) + '.</span>' +
+      '<div class="fname"><div></div><div class="tabs"></div></div>';
+    li.querySelector('.fname div').textContent = f.name;
+    li.querySelector('.tabs').textContent = f.tabs ? 'Sheets: ' + f.tabs.join(', ') : 'reading…';
+    const up = btn('↑', () => move(i, -1), i === 0);
+    const down = btn('↓', () => move(i, 1), i === files.length - 1);
+    const rm = btn('✕', () => removeAt(i));
+    up.title = 'Move up'; down.title = 'Move down'; rm.title = 'Remove';
+    li.append(up, down, rm);
+    list.appendChild(li);
+  });
+}
+function btn(t, fn, dis) { const b = document.createElement('button'); b.textContent = t; b.onclick = fn; b.disabled = !!dis; return b; }
+
+// .xls / .csv are converted to .xlsx first (values only), .xlsx/.xlsm are used as-is (formatting kept)
+async function toXlsxBuffer(item) {
+  const buf = await item.file.arrayBuffer();
+  if (/\.(xlsx|xlsm)$/i.test(item.name)) return buf;
+  const wb = XLSX.read(buf, { cellDates: true });
+  return XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+}
+
+$('merge').onclick = async () => {
+  const btnM = $('merge'); btnM.disabled = true; $('result').innerHTML = '';
+  try {
+    setStatus('Reading files…');
+    const prepared = [];
+    for (const item of files) prepared.push({ name: item.name, buffer: await toXlsxBuffer(item) });
+    const { workbook, sheets } = await ExcelMerger.mergeWorkbooks(ExcelJS, prepared,
+      (done, total, name) => setStatus('Merged ' + done + ' / ' + total + ' — ' + name));
+    setStatus('Building file…');
+    const out = await workbook.xlsx.writeBuffer();
+    let name = ($('outName').value || 'merged.xlsx').trim();
+    if (!/\.xlsx$/i.test(name)) name += '.xlsx';
+    const url = URL.createObjectURL(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    const a = document.createElement('a'); a.href = url; a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    const renamed = sheets.filter(s => s.from !== s.to).length;
+    setStatus('Done: ' + sheets.length + ' sheets from ' + files.length + ' files' + (renamed ? ' (' + renamed + ' renamed)' : '') + '. Download started.');
+    for (const s of sheets) {
+      const c = document.createElement('span'); c.className = 'chip' + (s.from !== s.to ? ' renamed' : '');
+      c.textContent = s.to; c.title = s.file + ' → "' + s.from + '"'; $('result').appendChild(c);
+    }
+  } catch (e) {
+    console.error(e);
+    setStatus('Error: ' + (e && e.message ? e.message : e), true);
+  } finally { btnM.disabled = files.length === 0; }
+};
+</script>
+</body>
+</html>
