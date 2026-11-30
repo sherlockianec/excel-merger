@@ -1,6 +1,6 @@
 # Excel Merger
 
-A small website that combines up to 50 Excel files into one workbook.
+A small website that combines up to 100 Excel files into one workbook.
 
 **Live site:** https://sherlockianec.github.io/excel-merger/
 

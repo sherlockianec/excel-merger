@@ -42,12 +42,12 @@
 <body>
 <main>
   <h1>Excel Merger</h1>
-  <p class="sub">Combine up to 50 Excel files into one workbook. Each sheet is named “file name + sheet name” (e.g. <em>excel 1 A</em>); duplicates get (1), (2), … Files never leave your browser.</p>
+  <p class="sub">Combine up to 100 Excel files into one workbook. Each sheet is named “file name + sheet name” (e.g. <em>excel 1 A</em>); duplicates get (1), (2), … Files never leave your browser.</p>
 
   <div class="card">
     <div id="drop">
       <div><strong>Click to choose</strong> or drag &amp; drop Excel files here</div>
-      <div class="hint">.xlsx, .xlsm, .xls, .csv — up to 50 files</div>
+      <div class="hint">.xlsx, .xlsm, .xls, .csv — up to 100 files</div>
       <input id="picker" type="file" multiple accept=".xlsx,.xlsm,.xls,.csv" hidden>
     </div>
   </div>
@@ -77,7 +77,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="merge.js?v=2"></script>
 <script>
-const MAX_FILES = 50;
+const MAX_FILES = 100;
 let files = []; // { name, file, tabs }
 
 const $ = (id) => document.getElementById(id);
